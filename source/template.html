@@ -30,8 +30,8 @@ body:not(.g) canvas { filter: blur(1vmax) brightness(.5); transform: scale(1.06)
 
 /* menu: the loading bar and the buttons share one grid cell, so nothing jumps when they swap */
 #m {
-  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: min(2.2em, 6vmin);
-  padding: 1em 1em 4.5em; text-align: center; background: radial-gradient(#03131c00 30%, #03131ccc);
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: min(1.2em, 3vmin);
+  padding: 1em 1em 4.5em; overflow: auto; text-align: center; background: radial-gradient(#03131c00 30%, #03131ccc);
   transition: opacity .5s, visibility .5s;
 }
 .g #m, .m #l, .l #g { opacity: 0; visibility: hidden; }
@@ -174,6 +174,60 @@ body.g.ifr #blink { opacity: .42; }
 #br { font-size: .68em; letter-spacing: .14em; text-transform: uppercase; color: #7ff3ff; }
 #br:empty { display: none; }
 
+/* difficulty choices on the menu */
+#setup {
+  width: min(36em, 94vw); display: grid; gap: .4em; padding: .55em .7em .7em; border-radius: .8em;
+  background: #03131cd0; text-align: left;
+}
+#setup .lab { font-size: .78em; letter-spacing: .08em; text-transform: uppercase; color: #7ff3ff; }
+#setup small, #ranks small, #rtitle small, #ename small { display: block; font-size: .72em; letter-spacing: .04em; text-transform: none; color: #9ad7ea; font-weight: 650; }
+#presets, #paces, #rfilters, #rtabs { display: flex; flex-wrap: wrap; gap: .35em; }
+#presets button, #paces button, #rfilters button, #rtabs button {
+  flex: 1; min-width: 4.4em; padding: .45em .25em; background: #083246; color: #e8fbff;
+  box-shadow: none; font-size: .78em;
+}
+#presets button.on, #paces button.on, #rfilters button.on, #rtabs button.on {
+  background: linear-gradient(#9ff6ff, #19c3d6); color: #03222d;
+}
+#setup .row { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: .35em; }
+#setup .row span { font-size: .85em; }
+#setup .row b { min-width: 1.8em; font-size: 1.45em; text-align: center; }
+#setup .row button { padding: .2em .55em; font-size: 1.35em; line-height: 1; }
+#setupnote, #nextnote { font-size: .72em; font-weight: 650; letter-spacing: 0; text-transform: none; line-height: 1.35; color: #d7f6ff; }
+#nextnote:empty { display: none; }
+#namebox, #ename { display: flex; align-items: center; justify-content: space-between; gap: .6em; font-size: .85em; }
+#pname, #gname {
+  width: 8em; padding: .25em .4em; border: 0; border-radius: .4em; background: #fff; color: #03222d;
+  font: 800 1.15em/1.2 system-ui, sans-serif; text-align: center; letter-spacing: .04em;
+}
+#ranks, #showrank, #tomenu { font-size: .85em; background: #083246; color: #e8fbff; box-shadow: inset 0 0 0 2px #7ff3ff; }
+
+/* rankings */
+#rank {
+  position: absolute; inset: 0; z-index: 6; display: none; place-items: center; padding: 1em;
+  background: #03131cd0; overflow: auto;
+}
+#rank.on { display: grid; }
+#rcard {
+  width: min(40em, 96vw); max-height: 92vh; overflow: auto; padding: 1em 1em 1.1em; border-radius: 1.1em;
+  background: linear-gradient(#fffdf6, #ffe9b0); color: #3a2a08; text-align: center;
+  box-shadow: 0 .4em 0 #e6c56a, 0 1.2em 2.5em #0008;
+}
+#rtitle { margin: 0 0 .4em; font-size: 1.5em; letter-spacing: .08em; text-transform: uppercase; }
+#rtitle small { color: #8a5a12; }
+#rlist { list-style: none; margin: .6em 0; padding: 0; display: grid; gap: .35em; text-align: left; }
+#rlist li {
+  display: grid; grid-template-columns: 1.6em 1fr auto; grid-template-rows: auto auto; gap: .05em .5em;
+  align-items: center; padding: .4em .55em; border-radius: .55em; background: #fff; color: #3a2a08;
+}
+#rlist b { grid-row: 1 / span 2; font-size: 1.2em; color: #b56a12; }
+#rlist strong { font-size: 1.15em; }
+#rlist em { font-style: normal; font-size: 1.25em; font-weight: 900; }
+#rlist small { grid-column: 2 / -1; font-size: .75em; letter-spacing: .02em; text-transform: none; color: #6a5428; }
+#rlist .fresh { outline: 3px solid #19c3d6; background: #e7fbff; }
+#rlist .empty { display: block; text-align: center; font-size: 1.05em; background: transparent; }
+#rclose { margin-top: .2em; }
+
 /* survival clock while swimming */
 #tm {
   position: absolute; top: .55em; left: 50%; z-index: 2; transform: translateX(-50%); display: none;
@@ -230,8 +284,46 @@ body.c canvas { filter: blur(.35vmax) brightness(.42) saturate(.75); transform: 
   <div id=a>
     <div id=l><div id=p><i id=b></i></div><p id=s>Diving…</p><p id=w hidden>Use Google Chrome for optimal experience</p></div>
     <div id=g>
-      <p id=goal>Collect gold coins and golden fish. Each one asks a math question — times tables up to 12×12, or adding and subtracting two-digit numbers. A right answer scores, and a golden fish also gives a heart, up to five. A green turtle gives a heart. A black turtle takes one. Sharks take a heart when their head reaches you. At two minutes a sea monster appears once. You start with three hearts and 75 seconds of air.</p>
+      <p id=goal>Pick how hard this dive is, then swim. Coins and golden fish ask a math question. A right answer scores, and a golden fish or a green turtle gives a heart. A black turtle takes one. You have 75 seconds of air.</p>
+      <div id=setup>
+        <p class=lab>How do you want to play? <small>あそびかた</small></p>
+        <div id=presets>
+          <button type=button data-pre=1>Easy<small>かんたん</small></button>
+          <button type=button data-pre=2 class=on>Normal<small>ふつう</small></button>
+          <button type=button data-pre=3>Hard<small>むずかしい</small></button>
+          <button type=button data-pre=4>Crazy<small>むちゃ</small></button>
+        </div>
+        <div class=row data-k=sharks>
+          <span>Sharks <small>サメ</small></span>
+          <button type=button data-d=-1 aria-label="Fewer sharks">−</button>
+          <b id=nsharks>4</b>
+          <button type=button data-d=1 aria-label="More sharks">+</button>
+        </div>
+        <div class=row data-k=hearts>
+          <span>Hearts <small>ハート</small></span>
+          <button type=button data-d=-1 aria-label="Fewer hearts">−</button>
+          <b id=nhearts>3</b>
+          <button type=button data-d=1 aria-label="More hearts">+</button>
+        </div>
+        <div class=row data-k=mons>
+          <span>Sea monsters <small>かいぶつ</small></span>
+          <button type=button data-d=-1 aria-label="Fewer monsters">−</button>
+          <b id=nmons>1</b>
+          <button type=button data-d=1 aria-label="More monsters">+</button>
+        </div>
+        <div id=paces>
+          <button type=button data-pace=1>Rare<small>まれ</small></button>
+          <button type=button data-pace=2 class=on>Normal<small>ふつう</small></button>
+          <button type=button data-pace=3>Often<small>よく</small></button>
+        </div>
+        <p id=setupnote></p>
+        <p id=nextnote></p>
+        <label id=namebox>Your name <small>なまえ</small>
+          <input id=pname maxlength=12 autocomplete=off value=Diver>
+        </label>
+      </div>
       <button id=d>Dive in</button>
+      <button type=button id=ranks>Rankings <small>ランキング</small></button>
       <p id=q><span>Detail</span><button>Low</button><button>Medium</button><button>High</button></p>
       <div id=k>
         <p>
@@ -259,10 +351,35 @@ body.c canvas { filter: blur(.35vmax) brightness(.42) saturate(.75); transform: 
 <div id=end>
   <h2>Game over</h2>
   <p id=es>Score 0</p>
+  <p id=edif>Normal</p>
   <p id=eco>Coins 0    Fish 0</p>
   <p id=et>Time 0:00</p>
   <p id=eb>Best score 0    Best time 0:00</p>
+  <label id=ename>Your name <small>なまえ</small>
+    <input id=gname maxlength=12 autocomplete=off value=Diver>
+  </label>
   <button id=again>Swim again</button>
+  <button type=button id=showrank>Rankings</button>
+  <button type=button id=tomenu>Change setup</button>
+</div>
+<div id=rank>
+  <div id=rcard>
+    <p id=rtitle>Rankings <small>ランキング</small></p>
+    <div id=rfilters>
+      <button type=button data-f=all class=on>All</button>
+      <button type=button data-f=easy>Easy</button>
+      <button type=button data-f=normal>Normal</button>
+      <button type=button data-f=hard>Hard</button>
+      <button type=button data-f=crazy>Crazy</button>
+      <button type=button data-f=custom>Custom</button>
+    </div>
+    <div id=rtabs>
+      <button type=button data-tab=score class=on>Best scores</button>
+      <button type=button data-tab=time>Longest swims</button>
+    </div>
+    <ol id=rlist></ol>
+    <button type=button id=rclose>Back</button>
+  </div>
 </div>
 <div id=quiz>
   <div id=card>

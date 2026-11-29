@@ -3,7 +3,7 @@
 **A dreamy underwater world you can swim through, right in your browser — with sharks to dodge, turtles to find, and math to practise.**
 
 Towering kelp forests, sunbeams pouring through a rippling surface, a sunken ship, manta rays gliding overhead.
-And all of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 138 KB HTML file**.
+And all of it is made by code: no images, no 3D models, no sound files. The whole world fits in **one 151 KB HTML file**.
 
 ![Kelp forest with a stone whale tail and a manta ray](.github/screenshots/whale-fluke.jpg)
 
@@ -17,24 +17,35 @@ Nothing to install, and it works offline. It needs a browser with **WebGPU**. If
 
 ## How a run works
 
-Two sharks are already swimming near you when you dive in. A third joins after 140 seconds, and a fourth after 220 seconds. They get a little faster, and they stay in the area instead of vanishing across the garden. An arrow at the edge of the screen points at any shark you cannot see, and a dark outline keeps their shape readable in the murk.
+Before you dive, the menu asks how you want to play. Four buttons fill the choices, or you can change them yourself. The last choices and your name are remembered in this browser.
+
+| | Sharks | Hearts | Sea monsters |
+|---|---|---|---|
+| **Easy** | 5 | 5 | 1, at 3:00 |
+| **Normal** | 4 | 3 | 1, at 2:00 |
+| **Hard** | 12 | 2 | 4, first at 1:00, then every minute |
+| **Crazy** | 50 | 1 | 10, first at 1:00, then every minute |
+
+Sharks can be **1 to 50**. That number is the total for the dive. One or two are there at the start, and the rest arrive over the first **45 seconds**, out in the water rather than on top of you. Hearts can start at **1 to 9**. You can hold 5, or more if you started with more than 5. Sea monsters can be **off, or 1 to 10** appearances. **Rare** is every 3 minutes from 3:00, **Normal** every 2 minutes from 2:00, **Often** every minute from 1:00. Each one still takes a heart and then leaves.
+
+Sharks get a little faster as the minutes pass, and they stay in the area. An arrow at the edge of the screen points at the nearest ones you cannot see.
 
 - A shark that spots you circles and speeds up for a couple of seconds before it can catch you. The red edge glow and the heartbeat start then.
 - **Sprint** (`Shift`, or a second finger) is faster than a chase, but only for a short burst. The gold bar is stamina.
 - Thick kelp and the inside of the sunken ship break its line of sight. Getting far enough away does too. It then gives up and goes back to wandering.
 - Once that warning is finished, the shark's head reaching you costs one heart, even if you have looked away. A flicker of kelp does not cancel a bite that was already coming. The hold of the ship still keeps you safe.
 
-You start with **three hearts**, and you can hold up to **five**. Empty hearts on the HUD are the room you have left. You have **75 seconds of air**. The cyan bar is air. Swim up to the surface to fill it. When it is low you hear a warning beep. Running out of air, or being caught, costs a heart. The screen blinks for 2 seconds and the shark is pushed away, so one bite is one heart. The last heart ends the run.
+On Normal you start with **three hearts**, and you can hold up to **five** (more, if you chose a higher start). Empty hearts on the HUD are the room you have left. The line under the clock shows the setup for this dive. You have **75 seconds of air**. The cyan bar is air. Swim up to the surface to fill it. When it is low you hear a warning beep. Running out of air, or being caught, costs a heart. The screen blinks for 2 seconds and the shark is pushed away, so one bite is one heart. The last heart ends the run.
 
 **Gold coins** sit in the kelp, around the wreck and near the seabed. They glow. **Golden fish** swim about and dart away if you get close; they are worth more, and a right answer also gives a heart. A compass ring at the bottom left points toward the nearest coin.
 
 Two turtles patrol slowly. The **green** one gives a heart (it will not go past five). The **black** one, with red eyes, takes a heart. Either one swims off and comes back somewhere else after 12 seconds.
 
-At **two minutes**, once per run, a huge sea monster rises in front of you, the water goes dark, and the view shakes. It takes one heart and then sinks away.
+On Normal, at **two minutes**, a huge sea monster rises in front of you, the water goes dark, and the view shakes. It takes one heart and then sinks away. Other setups can turn that off, or bring it back on a timer.
 
 Touching a coin or a golden fish freezes the whole garden, including the sharks and the air, and asks a math question. You have 20 seconds. The questions stay at the same level the whole time: times tables up to 12×12, adding two two-digit numbers, or subtracting two two-digit numbers without going below zero. A right answer scores points, and a streak of right answers is worth more each time. A wrong answer or a timeout costs a heart, and the right answer is shown for a moment so you can see it. Type the number, or tap the pad. Only digits are accepted.
 
-The clock is at the top. Your best score and best time are remembered in this browser (`abyssalScore` and `abyssalBest`). **Game over** shows the score, how many coins and fish you found, and the time.
+The clock is at the top. Type your name on the setup screen (letters are fine there; the math box still takes digits only). It is remembered (`abyssalName`). **Game over** shows the score, the setup, how many coins and fish you found, and the time. You can fix your name there. **Rankings** (on the menu and on game over) keeps each finished dive: name, score, time, the local date, and the difficulty. It shows the top 10 scores and the top 10 times, and you can filter All, Easy, Normal, Hard, Crazy, or Custom, so an easy score does not sit on top of a crazy one. The swim you just finished is highlighted. Best scores for the setup you have selected are stored apart from the others (`abyssalBests`, `abyssalRanks`).
 
 The rules live in [`source/src/game.js`](source/src/game.js).
 
