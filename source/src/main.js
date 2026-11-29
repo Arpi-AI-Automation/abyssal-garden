@@ -638,7 +638,14 @@ function quizKey(e) {
   if (act === 'ok') { const f = $('qin'); if (f) f.value = digitsOnly(f.value); gameAnswer(f ? f.value : ''); }
   else gamePress(act);
 }
-addEventListener('keydown', (e) => { if (gamePaused()) { quizKey(e); return; } if (menu && e.code !== 'KeyH' && e.code !== 'KeyM') return; sound(); key(e, 1); });
+addEventListener('keydown', (e) => {
+  if (rankOpen) { if (e.code === 'Escape') { e.preventDefault(); closeRanks(); } return; }
+  const typing = e.target && (e.target.id === 'pname' || e.target.id === 'gname');
+  if (typing) return;
+  if (gamePaused()) { quizKey(e); return; }
+  if (menu && e.code !== 'KeyH' && e.code !== 'KeyM') return;
+  sound(); key(e, 1);
+});
 addEventListener('keyup', (e) => { if (gamePaused()) e.preventDefault(); key(e, 0); });
 const release = () => { kf = kb = kl = kr = ku = kd = ks = 0; tId = -1; tN = 0; };
 const capture = () => { sound(); const p = canvas.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => canvas.requestPointerLock()).catch(() => 0); };
@@ -669,10 +676,13 @@ function onOver() {
   F[VX] = F[VY] = F[VZ] = 0;
   saveScores();
   body.className = 'c';
+  addRank(R[SCORE], R[SURV]);
   $('es').textContent = 'Score ' + (R[SCORE] | 0);
+  $('edif').textContent = setupDetail();
   $('eco').textContent = 'Coins ' + (R[COINS] | 0) + '    Fish ' + (R[FISHN] | 0);
   $('et').textContent = 'Time ' + fmt(R[SURV]);
-  $('eb').textContent = 'Best score ' + (R[HIGH] | 0) + '    Best time ' + fmt(R[BEST]);
+  $('eb').textContent = 'Best on this setup  ' + (R[HIGH] | 0) + '    ' + fmt(R[BEST]);
+  const gn = $('gname'); if (gn) gn.value = playerName;
   const q = $('quiz'); if (q) q.style.display = 'none';
   if (document.pointerLockElement) document.exitPointerLock();
   setTimeout(() => caught && $('again').focus(), 60);
@@ -685,12 +695,11 @@ const ui = (m) => {
   if (m) { release(); setTimeout(() => menu && bDive.focus(), 100); } else document.activeElement.blur();
 };
 const go = () => {
-  sound(); gameDive(); ui(false); bDive.textContent = 'Resume';
+  sound();
+  const typed = $('pname'); if (typed) playerName = tidyName(typed.value);
+  gameDive(); ui(false); bDive.textContent = 'Resume';
   $('tc').textContent = fmt(R[SURV]);
-  const bits = [];
-  if (R[HIGH] > 0) bits.push('Best score ' + (R[HIGH] | 0));
-  if (R[BEST] > 0) bits.push('Best time ' + fmt(R[BEST]));
-  $('br').textContent = bits.join('   ');
+  paintSetup();
   // phones: go fullscreen and ask for landscape; where that is refused the CSS rotation still applies
   if (mob) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock('landscape')).catch(() => 0);
   if (!mob) capture();
@@ -700,17 +709,53 @@ bDive.onclick = go; $('o').onclick = () => ui(true);
 $('q').querySelectorAll('button').forEach((b, i) => { if (i === 2 - LV) b.className = 'on'; else b.onclick = () => { keep('abyssal', 2 - i); location.reload(); }; });
 document.addEventListener('pointerlockchange', () => { if (!caught && !gamePaused()) ui(!document.pointerLockElement); });
 $('again').onclick = () => {
-  caught = false; lookAt(...POSES[0]); F[VX] = F[VY] = F[VZ] = 0; gameRestart(); go();
+  closeRanks(); caught = false; lookAt(...POSES[0]); F[VX] = F[VY] = F[VZ] = 0; gameRestart(); go();
 };
+$('tomenu').onclick = () => { closeRanks(); caught = false; menu = true; body.className = 'm'; paintSetup(); };
+$('ranks').onclick = () => openRanks();
+$('showrank').onclick = () => openRanks();
+$('rclose').onclick = () => closeRanks();
+$('rfilters').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  rankFilter = b.dataset.f || 'all';
+  $('rfilters').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  paintRanks();
+};
+$('rtabs').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  rankMode = b.dataset.tab || 'score';
+  $('rtabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  paintRanks();
+};
+$('setup').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.pre) applyPreset(b.dataset.pre);
+  else if (b.dataset.pace) setPace(+b.dataset.pace);
+  else if (b.closest('.row')) nudgeSetup(b.closest('.row').dataset.k, +b.dataset.d);
+  else return;
+  paintSetup(); saveSetup();
+};
+$('setup').addEventListener('keydown', (e) => {
+  const row = e.target.closest && e.target.closest('.row');
+  if (!row) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { nudgeSetup(row.dataset.k, -1); paintSetup(); saveSetup(); e.preventDefault(); }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { nudgeSetup(row.dataset.k, 1); paintSetup(); saveSetup(); e.preventDefault(); }
+});
+const keepName = (raw, fromEnd) => {
+  if (fromEnd) renameNewest(raw);
+  else { playerName = tidyName(raw); saveSetup(); }
+  const a = $('pname'), b = $('gname');
+  if (a && document.activeElement !== a) a.value = playerName;
+  if (b && document.activeElement !== b) b.value = playerName;
+};
+$('pname').addEventListener('change', () => keepName($('pname').value, 0));
+$('pname').addEventListener('input', () => { playerName = $('pname').value.slice(0, 12); });
+$('gname').addEventListener('input', () => renameNewest($('gname').value));
+$('gname').addEventListener('change', () => { $('gname').value = playerName; });
 $('pad').onclick = (e) => { const b = e.target.closest('button'); if (b) gamePress(b.dataset.k); };
 $('qin').addEventListener('beforeinput', (e) => { if (e.data && /\D/.test(e.data)) e.preventDefault(); });
 $('qin').addEventListener('input', () => { const f = $('qin'); const c = digitsOnly(f.value); if (f.value !== c) f.value = c; });
-{
-  const bits = [];
-  if (R[HIGH] > 0) bits.push('Best score ' + (R[HIGH] | 0));
-  if (R[BEST] > 0) bits.push('Best time ' + fmt(R[BEST]));
-  $('br').textContent = bits.join('   ');
-}
+paintSetup();
 
 // draw the first frame and wait for the GPU to finish it (pipelines get compiled on first use) before the reveal
 lookAt(...POSES[0]);

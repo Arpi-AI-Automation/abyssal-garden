@@ -9,7 +9,7 @@
 // Per-frame numbers live in typed arrays. Strings are built only when a
 // question opens or the HUD text actually changes.
 
-const NS = 5, STR = 24, NCOIN = 28, NFISH = 8, NTUR = 2, SCALE = 7.2;
+const NS = 50, STR = 24, NCOIN = 28, NFISH = 8, NTUR = 2, SCALE = 7.2;
 const SH = new Float64Array(NS * STR);
 const sharkInst = new Float32Array(NS * 8);
 const coinInst = new Float32Array(NCOIN * 8);
@@ -24,11 +24,19 @@ const turS = new Float64Array(NTUR * 8); // x y z yaw phase alive respawn kind
 const R = new Float64Array(24);
 const SURV = 0, BEST = 1, SCORE = 2, HIGH = 3, AIR = 4, STAM = 5, LIVES = 6, INV = 7;
 const COMBO = 8, COINS = 9, FISHN = 10, RUN = 11, OVER = 12, PAUSE = 13, QT = 14, QPTS = 15, NSH = 16, SPRINT = 17;
-const QKIND = 18, MON = 19, MONT = 20, MHIT = 21;
+const QKIND = 18, MON = 19, MONT = 20, MHIT = 21, MCOUNT = 22;
 const AIRMAX = 75, AIRLOW = 20, SIGHT = 32, LOCKNEED = 2.3, GIVEUP = 3.2, DROPD = 40;
 const QSEC = 20, COIN_R2 = 1.35, FISH_R2 = 3.2;
-const MAXH = 5, INV_HIT = 2, BITE = 2.2, BITE2 = BITE * BITE, TURT_BACK = 12, TURT_R2 = 3.24;
-const MON_AT = 120, MON_RISE = 2.2, MON_HOLD = 1.6, MON_SINK = 1.7, MON_LEN = MON_RISE + MON_HOLD + MON_SINK;
+const CAP_BASE = 5, INV_HIT = 2, BITE = 2.2, BITE2 = BITE * BITE, TURT_BACK = 12, TURT_R2 = 3.24;
+const MON_RISE = 2.2, MON_HOLD = 1.6, MON_SINK = 1.7;
+const RAMP = 45, NAME_MAX = 12;
+// Pending menu choices, then the copy locked in when the dive starts.
+// 0 sharks 1-50, 1 hearts 1-9, 2 monster count 0-10, 3 pace (0 off, 1 rare, 2 normal, 3 often), 4 preset (0 custom, 1 easy, 2 normal, 3 hard, 4 crazy)
+const SETUP = new Float64Array([4, 3, 1, 2, 2]);
+const CFG = new Float64Array(6); // same five, plus heart cap at [5]
+const PRE_NAME = ['Custom', 'Easy', 'Normal', 'Hard', 'Crazy'];
+// sharks, hearts, monsters, pace, preset id
+const PRESETS = [[5, 5, 1, 1, 1], [4, 3, 1, 2, 2], [12, 2, 4, 3, 3], [50, 1, 10, 3, 4]];
 
 let danger = 0, vignette = 0, airWarn = 0, shake = 0, scare = 0, cue = 0, roar = 0;
 let toastT = 0, monX = 0, monY = -400, monZ = 0, monYaw = 0, monStruckAt = -1;
@@ -37,9 +45,169 @@ let wr = 0xC0FFEE;
 const wrand = () => { wr = (Math.imul(wr, 1664525) + 1013904223) | 0; return (wr >>> 0) / 4294967296; };
 let QX = 0, QY = 0, QZ = 0, SLX = 0, SLY = 0, SLZ = 0;
 let qText = '', qAns = 0, qShow = 0, qDead = 0;
-let hudAcc = 0, shownScore = -1, shownCombo = -1, shownLives = -1, hudTime = -1;
+let hudAcc = 0, shownScore = -1, shownCombo = -1, shownLives = -1, hudTime = -1, sharkTick = 0;
+const radI = new Int32Array(6), radD = new Float64Array(6);
+let playerName = 'Diver', ranks = [], ranksLoaded = 0, newestId = 0, rankMode = 'score', rankFilter = 'all', rankOpen = 0;
 
 function el(id) { return typeof document === 'undefined' ? null : document.getElementById(id); }
+function heartCap() { return CFG[5] > CAP_BASE ? CFG[5] : CAP_BASE; }
+function paceFirst(p) { return p === 1 ? 180 : p === 3 ? 60 : 120; }
+function paceEvery(p) { return p === 1 ? 180 : p === 3 ? 60 : 120; }
+function clampN(v, a, b) { v = +v || 0; return v < a ? a : v > b ? b : v; }
+function lockSetup() {
+  CFG[0] = clampN(SETUP[0], 1, NS);
+  CFG[1] = clampN(SETUP[1], 1, 9);
+  CFG[2] = clampN(SETUP[2], 0, 10);
+  CFG[3] = CFG[2] ? clampN(SETUP[3] || 2, 1, 3) : 0;
+  CFG[4] = clampN(SETUP[4], 0, 4);
+  CFG[5] = CFG[1] > CAP_BASE ? CFG[1] : CAP_BASE;
+}
+function sharksDue(t) {
+  const total = CFG[0] | 0;
+  if (total <= 2) return total < 1 ? 1 : total;
+  if (t >= RAMP) return total;
+  return 2 + ((total - 2) * t / RAMP | 0);
+}
+function setupLabelOf(preset, sharks) {
+  const n = PRE_NAME[preset | 0] || 'Custom';
+  return (preset | 0) === 0 ? 'Custom ' + (sharks | 0) : n;
+}
+function setupLabel() { return setupLabelOf(CFG[4], CFG[0]); }
+function setupDetailFrom(sh, ht, mo, pace, preset) {
+  let mon = 'No sea monster';
+  if (mo > 0) {
+    const first = paceFirst(pace), every = paceEvery(pace);
+    mon = mo === 1 ? '1 monster at ' + clock(first) : mo + ' monsters, first ' + clock(first) + ', every ' + clock(every);
+  }
+  return setupLabelOf(preset, sh) + ' · ' + sh + ' sharks · ' + ht + ' hearts · ' + mon;
+}
+function setupDetail() { return setupDetailFrom(CFG[0] | 0, CFG[1] | 0, CFG[2] | 0, CFG[3] | 0, CFG[4] | 0); }
+function clock(t) { const s = t < 0 ? 0 : t | 0, m = (s / 60) | 0, r = s - m * 60; return m + ':' + (r < 10 ? '0' : '') + r; }
+function tidyName(s) {
+  let o = '';
+  const t = String(s == null ? '' : s);
+  for (let i = 0; i < t.length && o.length < NAME_MAX; i++) {
+    const c = t.charCodeAt(i), ch = t[i];
+    if (ch === ' ' || ch === '-' || ch === "'") { if (o && o[o.length - 1] !== ' ') o += ch === ' ' ? ' ' : ch; continue; }
+    if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c > 127) o += ch;
+  }
+  o = o.trim();
+  return o || 'Diver';
+}
+function todayStamp() {
+  const d = new Date(), p = (n) => (n < 10 ? '0' : '') + n;
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+function sameAs(rec, sh, ht, mo, pace) {
+  return (rec.sharks | 0) === (sh | 0) && (rec.hearts | 0) === (ht | 0) && (rec.mons | 0) === (mo | 0) && (rec.pace | 0) === (pace | 0);
+}
+function loadRanks() {
+  if (ranksLoaded) return;
+  ranksLoaded = 1;
+  try { const p = JSON.parse(localStorage.abyssalRanks || '[]'); ranks = Array.isArray(p) ? p : []; } catch { ranks = []; }
+  if (ranks.length) newestId = ranks[ranks.length - 1].id || 0;
+}
+function persistRanks() {
+  try { localStorage.abyssalRanks = JSON.stringify(ranks); } catch { /* private mode */ }
+}
+function bestFor(sh, ht, mo, pace) {
+  loadRanks();
+  let hs = 0, bt = 0;
+  for (let i = 0; i < ranks.length; i++) {
+    const r = ranks[i];
+    if (!sameAs(r, sh, ht, mo, pace)) continue;
+    if (r.score > hs) hs = r.score;
+    if (r.time > bt) bt = r.time;
+  }
+  return { score: hs, time: bt };
+}
+function addRank(score, time) {
+  loadRanks();
+  const rec = {
+    id: Date.now(), name: tidyName(playerName), score: score | 0, time: time > 0 ? time : 0,
+    date: todayStamp(), preset: CFG[4] | 0, sharks: CFG[0] | 0, hearts: CFG[1] | 0,
+    mons: CFG[2] | 0, pace: CFG[3] | 0, label: setupLabel()
+  };
+  newestId = rec.id;
+  ranks.push(rec);
+  if (ranks.length > 300) ranks = ranks.slice(ranks.length - 300);
+  persistRanks();
+  if (rec.score > R[HIGH]) R[HIGH] = rec.score;
+  if (rec.time > R[BEST]) R[BEST] = rec.time;
+  return rec;
+}
+function renameNewest(raw) {
+  playerName = tidyName(raw);
+  try { localStorage.abyssalName = playerName; } catch { /* private mode */ }
+  if (!newestId) return;
+  for (let i = ranks.length - 1; i >= 0; i--) if (ranks[i].id === newestId) { ranks[i].name = playerName; break; }
+  persistRanks();
+}
+function rankRows(mode, filter) {
+  loadRanks();
+  const map = { easy: 1, normal: 2, hard: 3, crazy: 4, custom: 0 };
+  let rows = ranks;
+  if (filter && filter !== 'all' && map[filter] !== undefined) {
+    const p = map[filter];
+    rows = [];
+    for (let i = 0; i < ranks.length; i++) if ((ranks[i].preset | 0) === p) rows.push(ranks[i]);
+  }
+  rows = rows.slice();
+  if (mode === 'time') rows.sort((a, b) => (b.time || 0) - (a.time || 0) || (b.score || 0) - (a.score || 0));
+  else rows.sort((a, b) => (b.score || 0) - (a.score || 0) || (b.time || 0) - (a.time || 0));
+  return rows.slice(0, 10);
+}
+function matchPreset() {
+  for (let i = 0; i < PRESETS.length; i++) {
+    const p = PRESETS[i];
+    if ((SETUP[0] | 0) === p[0] && (SETUP[1] | 0) === p[1] && (SETUP[2] | 0) === p[2] && (SETUP[3] | 0) === p[3]) return p[4];
+  }
+  return 0;
+}
+function applyPreset(id) {
+  id = +id;
+  for (let i = 0; i < PRESETS.length; i++) if (PRESETS[i][4] === id) {
+    const p = PRESETS[i];
+    SETUP[0] = p[0]; SETUP[1] = p[1]; SETUP[2] = p[2]; SETUP[3] = p[3]; SETUP[4] = p[4];
+    return;
+  }
+}
+function nudgeSetup(k, d) {
+  if (k === 'sharks') SETUP[0] = clampN((SETUP[0] | 0) + d, 1, NS);
+  else if (k === 'hearts') SETUP[1] = clampN((SETUP[1] | 0) + d, 1, 9);
+  else if (k === 'mons') SETUP[2] = clampN((SETUP[2] | 0) + d, 0, 10);
+  if ((SETUP[2] | 0) === 0) SETUP[3] = 0;
+  else if ((SETUP[3] | 0) === 0) SETUP[3] = 2;
+  SETUP[4] = matchPreset();
+}
+function setPace(p) {
+  if ((SETUP[2] | 0) === 0) SETUP[2] = 1;
+  SETUP[3] = clampN(p, 1, 3);
+  SETUP[4] = matchPreset();
+}
+function saveSetup() {
+  try {
+    localStorage.abyssalSetup = [SETUP[0] | 0, SETUP[1] | 0, SETUP[2] | 0, SETUP[3] | 0, SETUP[4] | 0].join(',');
+    localStorage.abyssalName = playerName;
+  } catch { /* private mode */ }
+}
+function loadSetup() {
+  try {
+    const p = String(localStorage.abyssalSetup || '').split(',');
+    if (p.length >= 5 && p[0] !== '') {
+      SETUP[0] = clampN(p[0], 1, NS);
+      SETUP[1] = clampN(p[1], 1, 9);
+      SETUP[2] = clampN(p[2], 0, 10);
+      SETUP[3] = (SETUP[2] | 0) ? clampN(p[3] || 2, 1, 3) : 0;
+      SETUP[4] = matchPreset();
+    }
+    if (localStorage.abyssalName) playerName = tidyName(localStorage.abyssalName);
+  } catch { /* private mode */ }
+  loadRanks();
+}
+function escHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 function qApply(qx, qy, qz, qw, x, y, z) {
   const cx = qy * z - qz * y + qw * x, cy = qz * x - qx * z + qw * y, cz = qx * y - qy * x + qw * z;
   QX = x + 2 * (qy * cz - qz * cy); QY = y + 2 * (qz * cx - qx * cz); QZ = z + 2 * (qx * cy - qy * cx);
@@ -166,14 +334,23 @@ function placeShark(i, x, y, z, yaw) {
   SH[o + 15] = SH[o]; SH[o + 16] = SH[o + 1]; SH[o + 17] = SH[o + 2];
 }
 function ringSharks(cx, cy, cz, n) {
+  if (n < 0) n = 0;
+  if (n > NS) n = NS;
   for (let i = 0; i < NS; i++) {
     const o = i * STR;
     if (i >= n) { SH[o + 22] = 0; SH[o + 1] = -180; continue; }
-    const a = TAU * (i / n) + 0.7;
-    const rad = 30 + (i % 2) * 8;
-    placeShark(i, cx + cos(a) * rad, cy, cz + sin(a) * rad, a + PI * 0.5);
+    const a = TAU * (i / (n || 1)) + 0.4;
+    const rad = 26 + (i % 8) * 5;
+    placeShark(i, cx + cos(a) * rad, cy, cz + sin(a) * rad, a + PI);
   }
   R[NSH] = n;
+}
+function spawnOneShark() {
+  const i = R[NSH] | 0;
+  if (i >= NS || i >= (CFG[0] | 0)) return;
+  const a = wrand() * TAU, rad = 32 + (i % 6) * 6;
+  placeShark(i, F[CX] + cos(a) * rad, F[CY], F[CZ] + sin(a) * rad, a + PI);
+  R[NSH] = i + 1;
 }
 function concealed() {
   toShip(F[CX], F[CY], F[CZ]);
@@ -241,19 +418,17 @@ function chaseSpd() {
   const t = R[SURV];
   return 10.2 + (t > 80 ? 1.1 : 0) + (t > 160 ? 1.1 : 0) + (t > 240 ? 0.8 : 0);
 }
-// Was 2, then 3 after 65 s, 4 after 140 s, 5 after 220 s. Each stage is about 20% lower,
-// rounded, and never under 2. 3×0.8 = 2.4 → 2, so the 65 s stage matches the start.
-function sharkCount() {
-  if (R[SURV] > 220) return 4;
-  if (R[SURV] > 140) return 3;
-  if (R[SURV] > 65) return 2;
-  return 2;
-}
 function saveScores() {
   try {
-    if (R[BEST] > 0) localStorage.abyssalBest = R[BEST];
-    if (R[HIGH] > 0) localStorage.abyssalScore = R[HIGH];
+    const key = (CFG[0] | 0) + '.' + (CFG[1] | 0) + '.' + (CFG[2] | 0) + '.' + (CFG[3] | 0);
+    const board = JSON.parse(localStorage.abyssalBests || '{}');
+    const prev = board[key] || { score: 0, time: 0 };
+    if (R[HIGH] > prev.score) prev.score = R[HIGH] | 0;
+    if (R[BEST] > prev.time) prev.time = R[BEST];
+    board[key] = prev;
+    localStorage.abyssalBests = JSON.stringify(board);
   } catch { /* private mode */ }
+  saveSetup();
 }
 function shoveDiver(bx, by, bz) {
   F[CX] -= bx * 4.2; F[CY] -= by * 1.4; F[CZ] -= bz * 4.2;
@@ -308,21 +483,25 @@ function loseLife(kind) {
   return 0;
 }
 function gainHeart() {
-  if (R[LIVES] >= MAXH) return 0;
+  if (R[LIVES] >= heartCap()) return 0;
   R[LIVES] += 1;
   return 1;
 }
 function freshRun() {
+  lockSetup();
   R[RUN] = 1; R[SURV] = 0; R[SCORE] = 0; R[COINS] = 0; R[FISHN] = 0; R[COMBO] = 0;
-  R[AIR] = AIRMAX; R[STAM] = 1; R[LIVES] = 3; R[INV] = 1.6; R[PAUSE] = 0; R[OVER] = 0; R[SPRINT] = 0;
-  R[QKIND] = 0; R[MON] = 0; R[MONT] = 0; R[MHIT] = 0;
+  R[AIR] = AIRMAX; R[STAM] = 1; R[LIVES] = CFG[1]; R[INV] = 1.6; R[PAUSE] = 0; R[OVER] = 0; R[SPRINT] = 0;
+  R[QKIND] = 0; R[MON] = 0; R[MONT] = 0; R[MHIT] = 0; R[MCOUNT] = 0;
+  const best = bestFor(CFG[0], CFG[1], CFG[2], CFG[3]);
+  R[HIGH] = best.score; R[BEST] = best.time;
   danger = 0; vignette = 0; airWarn = 0; shake = 0; scare = 0; cue = 0; roar = 0; toastT = 0; monStruckAt = -1;
   qShow = 0; qDead = 0; shownScore = -1; shownCombo = -1; shownLives = -1; hudTime = -1;
   monX = 0; monY = -400; monZ = 0; monYaw = 0;
   for (let i = 0; i < NCOIN; i++) coins[i * 4 + 3] = 1;
   for (let i = 0; i < NFISH; i++) fishS[i * 8 + 6] = 1;
   for (let i = 0; i < NTUR; i++) placeTurtle(i, 0);
-  ringSharks(F[CX], F[CY], F[CZ], 2);
+  ringSharks(F[CX], F[CY], F[CZ], sharksDue(0));
+  const sub = el('tb'); if (sub) sub.textContent = setupDetail();
   const q = el('quiz'); if (q) q.style.display = 'none';
   if (typeof document !== 'undefined') document.body.classList.remove('q');
   gameClearFx();
@@ -524,15 +703,51 @@ function stepFish(dt) {
     fishS[b + 4] = spd;
   }
 }
+// Far sharks skip line-of-sight and rock queries. A bite only matters inside a few metres,
+// so a shark beyond 38 m just cruises until it wanders closer.
+function cheapSwim(i, o, dt) {
+  let tx = SH[o + 12], tz = SH[o + 14];
+  if (hypot(SH[o] - tx, SH[o + 2] - tz) < 7) {
+    const a = wrand() * TAU, r = 14 + wrand() * 16;
+    tx = SH[o] + cos(a) * r; tz = SH[o + 2] + sin(a) * r;
+    SH[o + 12] = tx; SH[o + 14] = tz; SH[o + 13] = SH[o + 1];
+  }
+  const yaw = SH[o + 3];
+  const ye = wrapAng(atan2(tx - SH[o], -(tz - SH[o + 2])) - yaw), step = 0.8 * dt;
+  SH[o + 3] = yaw + (ye > step ? step : ye < -step ? -step : ye);
+  SH[o + 6] = 4.3;
+  SH[o] += sin(SH[o + 3]) * 4.3 * dt;
+  SH[o + 2] -= cos(SH[o + 3]) * 4.3 * dt;
+  if (SH[o + 1] > -6) SH[o + 1] = -6;
+  else if (SH[o + 1] < -42) SH[o + 1] = -42;
+  const rad = hypot(SH[o], SH[o + 2]);
+  if (rad > 125) { const s = 125 / rad; SH[o] *= s; SH[o + 2] *= s; }
+  if (((sharkTick + i) & 3) === 0) pushOut(o);
+  SH[o + 8] = 0.9;
+}
 function stepShark(i, dt, blind) {
   const o = i * STR;
   if (!SH[o + 22]) return 0;
   SH[o + 15] = SH[o]; SH[o + 16] = SH[o + 1]; SH[o + 17] = SH[o + 2];
   const dx = F[CX] - SH[o], dy = F[CY] - SH[o + 1], dz = F[CZ] - SH[o + 2];
   const dist = hypot(dx, dy, dz);
+  if (dist > 38 && SH[o + 9] !== 1) {
+    if (SH[o + 9]) {
+      SH[o + 9] = 2; SH[o + 10] += dt;
+      if (SH[o + 10] > GIVEUP || dist > DROPD) { SH[o + 9] = 0; SH[o + 11] = 0; }
+    }
+    cheapSwim(i, o, dt);
+    return 0;
+  }
   // Invulnerability used to drop the shark out of chase. The next seen frame then
   // zeroed the lock, so a shark already on the diver never finished the 2.3 s warning.
-  const seen = !blind && canSee(o) && dist < SIGHT;
+  // Sharks that are close always check sight. Ones a bit further check every other tick
+  // and, while already chasing, keep the lock on the skipped tick.
+  let seen = 0;
+  if (!blind && dist < SIGHT) {
+    if (dist < 18 || ((sharkTick + i) & 1) === 0) seen = canSee(o);
+    else if (SH[o + 9] === 1) seen = 1;
+  }
   if (blind) { SH[o + 9] = 0; SH[o + 10] = 0; }
   else if (seen && dist < DROPD) {
     if (SH[o + 9] === 0) SH[o + 11] = 0;
@@ -609,11 +824,16 @@ function stepTurtles(dt, blind) {
   }
   return dead;
 }
+function monsterDue() {
+  const n = CFG[2] | 0;
+  if (n <= 0 || (R[MCOUNT] | 0) >= n || (CFG[3] | 0) === 0) return 0;
+  return paceFirst(CFG[3]) + (R[MCOUNT] | 0) * paceEvery(CFG[3]);
+}
 function stepMonster(dt) {
-  if (R[MON] === 2) { monY = -400; return 0; }
-  if (R[MON] === 0) {
-    if (R[SURV] < MON_AT) { monY = -400; return 0; }
-    R[MON] = 1; R[MONT] = 0; R[MHIT] = 0; roar = 1;
+  if (R[MON] !== 1) {
+    const at = monsterDue();
+    if (!at || R[SURV] < at) { monY = -400; return 0; }
+    R[MON] = 1; R[MONT] = 0; R[MHIT] = 0; monStruckAt = -1; roar = 1;
     const fl = hypot(F[FX], F[FZ]) || 1;
     monX = F[CX] + F[FX] / fl * 16; monZ = F[CZ] + F[FZ] / fl * 16;
     const rad = hypot(monX, monZ);
@@ -649,7 +869,10 @@ function stepMonster(dt) {
     }
   } else {
     const s = (t - holdUntil) / MON_SINK;
-    if (s >= 1) { R[MON] = 2; shake = 0; scare = 0; monY = -400; return 0; }
+    if (s >= 1) {
+      R[MCOUNT] = (R[MCOUNT] | 0) + 1; R[MON] = 0; R[MONT] = 0; R[MHIT] = 0; monStruckAt = -1;
+      shake = 0; scare = 0; monY = -400; return 0;
+    }
     y = (F[CY] - 2) - s * s * 42;
     shake = (1 - s) * 0.55; scare = (1 - s) * 0.75;
   }
@@ -721,7 +944,8 @@ function paintHud(dt) {
   if (hearts !== shownLives) {
     shownLives = hearts;
     const h = el('hearts');
-    if (h) h.textContent = '♥'.repeat(hearts) + '♡'.repeat(hearts < MAXH ? MAXH - hearts : 0);
+    const cap = heartCap() | 0;
+    if (h) h.textContent = '♥'.repeat(hearts) + '♡'.repeat(hearts < cap ? cap - hearts : 0);
   }
   const ai = el('airi'); if (ai) { ai.style.transform = 'scaleX(' + (R[AIR] / AIRMAX) + ')'; ai.className = R[AIR] < AIRLOW ? 'low' : ''; }
   const st = el('stami'); if (st) st.style.transform = 'scaleX(' + R[STAM] + ')';
@@ -736,12 +960,22 @@ function gamePaint() {
   g.clearRect(0, 0, w, h);
   if (!R[RUN] || R[OVER] || (typeof menu !== 'undefined' && menu)) return;
   g.lineWidth = 3; g.lineJoin = 'round';
+  // Only the six nearest off-screen sharks get an arrow, so fifty sharks do not cover the screen.
+  radD.fill(1e9);
   for (let i = 0; i < NS; i++) {
     const o = i * STR;
     if (!SH[o + 22]) continue;
     const dx = SH[o] - F[CX], dy = SH[o + 1] - F[CY], dz = SH[o + 2] - F[CZ];
     const dist = hypot(dx, dy, dz);
     if (dist > 70 || dist < 1) continue;
+    let slot = 0;
+    for (let k = 1; k < 6; k++) if (radD[k] > radD[slot]) slot = k;
+    if (dist < radD[slot]) { radD[slot] = dist; radI[slot] = i; }
+  }
+  for (let s = 0; s < 6; s++) {
+    if (radD[s] > 70) continue;
+    const i = radI[s], o = i * STR;
+    const dx = SH[o] - F[CX], dy = SH[o + 1] - F[CY], dz = SH[o + 2] - F[CZ];
     const f = dx * F[FX] + dy * F[FY] + dz * F[FZ];
     const rgt = dx * F[RX] + dz * F[RZ];
     const up = dx * F[UX] + dy * F[UY] + dz * F[UZ];
@@ -778,12 +1012,16 @@ function gamePaint() {
 function gameReady(w) {
   kelpMap = w.kelp; shipP = w.shipP; shipQ = w.shipQ;
   tuneKelp();
-  try { R[BEST] = +localStorage.abyssalBest || 0; R[HIGH] = +localStorage.abyssalScore || 0; } catch { /* private mode */ }
+  loadSetup();
+  lockSetup();
+  const best = bestFor(SETUP[0], SETUP[1], SETUP[2], SETUP[3]);
+  R[HIGH] = best.score; R[BEST] = best.time;
   scatter();
-  ringSharks(10, -28, 7, 2);
+  ringSharks(10, -28, 7, sharksDue(0));
   gameSync();
+  paintSetup();
 }
-function gameDive() { if (R[OVER] || R[RUN]) return; freshRun(); }
+function gameDive() { if (R[RUN] && !R[OVER]) return; freshRun(); }
 function gameRestart() { freshRun(); }
 function gameIdle(dt) {
   const k = 1 - exp(-dt * 3);
@@ -804,12 +1042,8 @@ function gameTick(dt, blind) {
   if (R[SURV] > R[BEST]) R[BEST] = R[SURV];
   if (!blind && R[INV] <= 0.2) tryPickups();
   if (R[PAUSE]) { gameSync(); paintHud(dt); return 0; }
-  const wantN = sharkCount();
-  if (R[NSH] < wantN) {
-    const i = R[NSH], a = wrand() * TAU;
-    placeShark(i, F[CX] + cos(a) * 34, F[CY], F[CZ] + sin(a) * 34, a + PI);
-    R[NSH] = i + 1;
-  }
+  sharkTick++;
+  if (R[NSH] < sharksDue(R[SURV])) spawnOneShark();
   let hit = 0, wantD = 0, wantV = 0;
   for (let i = 0; i < NS; i++) {
     if (stepShark(i, dt, blind)) hit = 1;
@@ -842,4 +1076,62 @@ function gameTick(dt, blind) {
   if ((R[SURV] | 0) % 8 === 0) saveScores();
   gameSync();
   return 0;
+}
+function paintSetup() {
+  if (typeof document === 'undefined') return;
+  const ns = el('nsharks'), nh = el('nhearts'), nm = el('nmons');
+  if (ns) ns.textContent = String(SETUP[0] | 0);
+  if (nh) nh.textContent = String(SETUP[1] | 0);
+  if (nm) nm.textContent = String(SETUP[2] | 0);
+  const note = el('setupnote');
+  if (note) {
+    const sh = SETUP[0] | 0, ht = SETUP[1] | 0, mo = SETUP[2] | 0, pace = (SETUP[3] | 0) || 2;
+    const cap = ht > CAP_BASE ? ht : CAP_BASE;
+    const arrive = sh <= 2 ? sh + ' shark' + (sh > 1 ? 's' : '') + ' from the start.' : '2 sharks at the start, all ' + sh + ' by 45 seconds.';
+    let mon = 'No sea monster.';
+    if (mo > 0) {
+      const first = paceFirst(pace), every = paceEvery(pace);
+      mon = mo === 1 ? '1 sea monster at ' + clock(first) + '.' : mo + ' sea monsters, first at ' + clock(first) + ', then every ' + clock(every) + '.';
+    }
+    note.textContent = arrive + ' ' + ht + ' hearts, room for ' + cap + '. ' + mon;
+  }
+  const next = el('nextnote');
+  if (next) next.textContent = R[RUN] && !R[OVER] ? 'These choices are for the next dive.' : '';
+  document.querySelectorAll('#presets button').forEach((b) => b.classList.toggle('on', (SETUP[4] | 0) === +b.dataset.pre));
+  document.querySelectorAll('#paces button').forEach((b) => b.classList.toggle('on', (SETUP[2] | 0) > 0 && (SETUP[3] | 0) === +b.dataset.pace));
+  const name = el('pname');
+  if (name && document.activeElement !== name) name.value = playerName;
+  const gn = el('gname');
+  if (gn && document.activeElement !== gn) gn.value = playerName;
+  const br = el('br');
+  if (br) {
+    const b = bestFor(SETUP[0], SETUP[1], SETUP[2], SETUP[3]);
+    const bits = [setupLabelOf(SETUP[4], SETUP[0])];
+    if (b.score > 0) bits.push('Best ' + (b.score | 0));
+    if (b.time > 0) bits.push(clock(b.time));
+    br.textContent = bits.join('   ');
+  }
+}
+function paintRanks() {
+  const list = el('rlist');
+  if (!list) return;
+  const rows = rankRows(rankMode, rankFilter);
+  if (!rows.length) { list.innerHTML = '<li class=empty>No swims here yet. Dive in!</li>'; return; }
+  let html = '';
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const big = rankMode === 'time' ? clock(r.time) : String(r.score | 0);
+    const small = (rankMode === 'time' ? (r.score | 0) + ' points · ' : clock(r.time) + ' · ') + (r.date || '') + ' · ' + (r.label || '');
+    html += '<li' + (r.id === newestId ? ' class=fresh' : '') + '><b>' + (i + 1) + '</b><strong>' + escHtml(r.name) + '</strong><em>' + escHtml(big) + '</em><small>' + escHtml(small) + '</small></li>';
+  }
+  list.innerHTML = html;
+}
+function openRanks() {
+  rankOpen = 1;
+  const box = el('rank'); if (box) box.classList.add('on');
+  paintRanks();
+}
+function closeRanks() {
+  rankOpen = 0;
+  const box = el('rank'); if (box) box.classList.remove('on');
 }
